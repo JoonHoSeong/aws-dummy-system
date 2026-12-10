@@ -7,8 +7,8 @@ set +a
 
 echo "=== 1. Core Infra Verification ==="
 curl -fsS http://127.0.0.1:${MINIO_API_PORT:-9000}/minio/health/live >/dev/null && echo "[OK] MinIO"
-docker exec infra-redis valkey-cli -a "${REDIS_PASSWORD}" ping | grep -q PONG && echo "[OK] Valkey/Redis"
-docker exec infra-postgres psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT extname FROM pg_extension WHERE extname IN ('vector','age');" | sort | tr '\n' ' ' | grep -q "age vector" && echo "[OK] PostgreSQL (age + vector)"
+docker exec aws-dummy-system-redis valkey-cli -a "${REDIS_PASSWORD}" ping | grep -q PONG && echo "[OK] Valkey/Redis"
+docker exec aws-dummy-system-postgres psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT extname FROM pg_extension WHERE extname IN ('vector','age');" | sort | tr '\n' ' ' | grep -q "age vector" && echo "[OK] PostgreSQL (age + vector)"
 curl -fsS http://127.0.0.1:${LOCALSTACK_PORT:-4566}/_localstack/health >/dev/null && echo "[OK] LocalStack"
 
 echo "=== 2. GPU Batch API & Waiting/Execution E2E ==="

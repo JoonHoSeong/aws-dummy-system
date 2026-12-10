@@ -4,7 +4,7 @@ services:
       context: ./batch-system
       dockerfile: Dockerfile
     image: bio-batch-system:latest
-    container_name: infra-batch-api
+    container_name: aws-dummy-system-batch-api
     ports:
       - "${BATCH_API_PORT:-8088}:8088"
     environment:
@@ -29,7 +29,7 @@ services:
 
   batch-worker:
     image: bio-batch-system:latest
-    container_name: infra-batch-worker
+    container_name: aws-dummy-system-batch-worker
     command: ["python3", "-u", "/app/worker/gpu_worker.py"]
     depends_on:
       - batch-api

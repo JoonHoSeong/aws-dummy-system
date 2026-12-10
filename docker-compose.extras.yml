@@ -4,7 +4,7 @@ services:
   # ===========================================
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
-    container_name: infra-keycloak
+    container_name: aws-dummy-system-keycloak
     command: start-dev
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
@@ -17,7 +17,7 @@ services:
 
   traefik:
     image: traefik:v3.2
-    container_name: infra-traefik
+    container_name: aws-dummy-system-traefik
     ports:
       - "8880:80"
       - "8444:443"
@@ -31,7 +31,7 @@ services:
 
   coredns:
     image: coredns/coredns:1.12.0
-    container_name: infra-coredns
+    container_name: aws-dummy-system-coredns
     command: -conf /etc/coredns/Corefile
     ports:
       - "5353:53/udp"
@@ -47,7 +47,7 @@ services:
   # ===========================================
   registry:
     image: registry:2
-    container_name: infra-registry
+    container_name: aws-dummy-system-registry
     ports:
       - "5000:5000"
     volumes:
@@ -58,7 +58,7 @@ services:
 
   airflow:
     image: apache/airflow:2.10.4-python3.11
-    container_name: infra-airflow
+    container_name: aws-dummy-system-airflow
     command: standalone
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -77,7 +77,7 @@ services:
   # ===========================================
   opensearch:
     image: opensearchproject/opensearch:2.18.0
-    container_name: infra-opensearch
+    container_name: aws-dummy-system-opensearch
     environment:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"
@@ -92,7 +92,7 @@ services:
 
   kafka:
     image: apache/kafka:3.9.0
-    container_name: infra-kafka
+    container_name: aws-dummy-system-kafka
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -115,7 +115,7 @@ services:
 
   trino:
     image: trinodb/trino:467
-    container_name: infra-trino
+    container_name: aws-dummy-system-trino
     ports:
       - "8080:8080"
     volumes:
@@ -126,7 +126,7 @@ services:
 
   litellm:
     image: ghcr.io/berriai/litellm:main-stable
-    container_name: infra-litellm
+    container_name: aws-dummy-system-litellm
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     ports:
       - "4000:4000"
@@ -143,7 +143,7 @@ services:
   # ===========================================
   mailpit:
     image: axllent/mailpit:latest
-    container_name: infra-mailpit
+    container_name: aws-dummy-system-mailpit
     ports:
       - "1025:1025"
       - "8025:8025"
@@ -153,7 +153,7 @@ services:
 
   sftp:
     image: atmoz/sftp:latest
-    container_name: infra-sftp
+    container_name: aws-dummy-system-sftp
     command: "${SFTP_USER:-biouser}:${SFTP_PASSWORD}:1000:1000:upload"
     ports:
       - "2222:22"
@@ -168,7 +168,7 @@ services:
   # ===========================================
   prometheus:
     image: prom/prometheus:v3.0.1
-    container_name: infra-prometheus
+    container_name: aws-dummy-system-prometheus
     ports:
       - "9090:9090"
     volumes:
@@ -180,7 +180,7 @@ services:
 
   grafana:
     image: grafana/grafana:11.4.0
-    container_name: infra-grafana
+    container_name: aws-dummy-system-grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
@@ -194,7 +194,7 @@ services:
 
   loki:
     image: grafana/loki:3.3.2
-    container_name: infra-loki
+    container_name: aws-dummy-system-loki
     command: -config.file=/etc/loki/local-config.yaml
     ports:
       - "3100:3100"
@@ -207,7 +207,7 @@ services:
 
   tempo:
     image: grafana/tempo:2.6.1
-    container_name: infra-tempo
+    container_name: aws-dummy-system-tempo
     command: ["-config.file=/etc/tempo.yaml"]
     ports:
       - "3200:3200"

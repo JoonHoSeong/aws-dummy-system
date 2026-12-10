@@ -112,7 +112,7 @@ def run_instances(req: RunInstanceRequest):
     try:
         container = client.containers.run(
             image=ami["docker_image"],
-            name=f"ec2-{instance_id}",
+            name=f"aws-dummy-system-ec2-{instance_id}",
             hostname=req.name or instance_id,
             detach=True,
             network=DOCKER_NETWORK,

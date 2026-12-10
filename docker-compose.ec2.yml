@@ -4,7 +4,7 @@ services:
       context: ./ec2-system
       dockerfile: Dockerfile
     image: bio-ec2-manager:latest
-    container_name: infra-ec2-api
+    container_name: aws-dummy-system-ec2-api
     ports:
       - "${EC2_API_PORT:-8089}:8089"
     environment:
