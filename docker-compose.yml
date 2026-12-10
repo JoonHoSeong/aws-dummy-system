@@ -1,0 +1,484 @@
+services:
+  # ===========================================
+  # 1. Core Infra (MinIO, PostgreSQL+AGE+pgvector, Valkey, LocalStack, Backup)
+  # ===========================================
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: aws-dummy-system-minio
+    user: "1012:1013"
+    command: server /data --console-address ":9001" --address ":9000"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_REGION: ${MINIO_REGION:-ap-northeast-2}
+    volumes:
+      - ./storage/minio:/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  minio-init:
+    image: python:3.12-alpine
+    container_name: aws-dummy-system-minio-init
+    depends_on:
+      - minio
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_REGION: ${MINIO_REGION:-ap-northeast-2}
+      BUCKETS: "${MINIO_BUCKET_DATA:-bio-data},${MINIO_BUCKET_CHECKPOINTS:-bio-checkpoints},${MINIO_BUCKET_BATCH:-batch-artifacts}"
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        pip install -q boto3 && python3 -c "
+        import os, time, urllib.request, boto3
+        from botocore.exceptions import ClientError
+        for _ in range(30):
+            try:
+                if urllib.request.urlopen('http://minio:9000/minio/health/live', timeout=2).status == 200:
+                    break
+            except Exception:
+                time.sleep(2)
+        s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id=os.environ['MINIO_ACCESS_KEY'], aws_secret_access_key=os.environ['MINIO_SECRET_KEY'], region_name=os.environ['MINIO_REGION'])
+        for b in os.environ['BUCKETS'].split(','):
+            b = b.strip()
+            if not b: continue
+            try:
+                s3.head_bucket(Bucket=b)
+            except ClientError:
+                s3.create_bucket(Bucket=b, CreateBucketConfiguration={'LocationConstraint': os.environ['MINIO_REGION']})
+                print('Created bucket:', b)
+        print('MinIO initialization complete')
+        "
+    networks:
+      - infra-network
+    restart: "no"
+
+  postgres:
+    build:
+      context: ./docker/postgres-age-pgvector
+      dockerfile: Dockerfile
+    image: bio-postgres-age-pgvector:16
+    container_name: aws-dummy-system-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    command: >
+      postgres
+      -c shared_preload_libraries=age,vector
+      -c max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      -c shared_buffers=${POSTGRES_SHARED_BUFFERS:-4GB}
+      -c work_mem=${POSTGRES_WORK_MEM:-64MB}
+      -c maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-512MB}
+      -c effective_cache_size=16GB
+      -c random_page_cost=1.1
+      -c wal_buffers=16MB
+      -c checkpoint_completion_target=0.9
+      -c logging_collector=off
+      -c log_min_duration_statement=1000
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - ./storage/postgres:/var/lib/postgresql/data
+      - ./infra/localstack/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bio_coscientist}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  redis:
+    image: valkey/valkey:8-alpine
+    container_name: aws-dummy-system-redis
+    command: >
+      valkey-server
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-8gb}
+      --maxmemory-policy ${REDIS_MAXMEMORY_POLICY:-allkeys-lru}
+      --requirepass ${REDIS_PASSWORD}
+      --tcp-backlog 65535
+      --timeout 300
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./storage/redis:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  localstack:
+    image: localstack/localstack:3.5
+    container_name: aws-dummy-system-localstack
+    ports:
+      - "${LOCALSTACK_PORT:-4566}:4566"
+    environment:
+      SERVICES: sqs,sns,secretsmanager,ssm,iam,sts,events,dynamodb,dynamodbstreams,lambda,kms,logs,cloudwatch,kinesis,firehose,ses,apigateway,stepfunctions,cloudformation,s3,ec2
+      DEBUG: 0
+      PERSISTENCE: 1
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-2}
+      LAMBDA_DOCKER_NETWORK: bio-infra-network
+    volumes:
+      - ./storage/localstack:/var/lib/localstack
+      - ./infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  backup:
+    image: postgres:16-alpine
+    container_name: aws-dummy-system-backup
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 2 * * *}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - ./storage/backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: /bin/sh
+    command: -c "echo \"$$BACKUP_SCHEDULE /backup.sh\" | crontab - && crond -f -l 2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 2. GPU Batch & EC2 Compute Layer
+  # ===========================================
+  batch-api:
+    build:
+      context: ./batch-system
+      dockerfile: Dockerfile
+    image: bio-batch-system:latest
+    container_name: aws-dummy-system-batch-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BATCH_API_PORT:-8088}:8088"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8088/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  batch-worker:
+    image: bio-batch-system:latest
+    container_name: aws-dummy-system-batch-worker
+    command: ["python3", "-u", "/app/worker/gpu_worker.py"]
+    depends_on:
+      - batch-api
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      S3_ENDPOINT_URL: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET_BATCH: ${MINIO_BUCKET_BATCH:-batch-artifacts}
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-2}
+      ALLOWED_GPU_IDS: ${ALLOWED_GPU_IDS:-0,1}
+      MIN_FREE_VRAM_MB: ${MIN_FREE_VRAM_MB:-8192}
+      MAX_CONCURRENT_JOBS_PER_GPU: ${MAX_CONCURRENT_JOBS_PER_GPU:-1}
+      BATCH_DOCKER_NETWORK: bio-infra-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  ec2-api:
+    build:
+      context: ./ec2-system
+      dockerfile: Dockerfile
+    image: bio-ec2-manager:latest
+    container_name: aws-dummy-system-ec2-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${EC2_API_PORT:-8089}:8089"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      EC2_DOCKER_NETWORK: bio-infra-network
+      EC2_HOST_VOLUMES_DIR: /joonhoseong_nas/NAS/Tool/local-aws-dummy-system/storage/ec2-volumes
+      ALLOWED_GPU_IDS: ${ALLOWED_GPU_IDS:-0,1}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./storage/ec2-volumes:/ebs-volumes
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8089/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 3. Extended AWS Dummies (15 Services)
+  # ===========================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: aws-dummy-system-keycloak
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    ports:
+      - "8180:8080"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  traefik:
+    image: traefik:v3.2
+    container_name: aws-dummy-system-traefik
+    ports:
+      - "8880:80"
+      - "8444:443"
+      - "8888:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/extras/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  coredns:
+    image: coredns/coredns:1.12.0
+    container_name: aws-dummy-system-coredns
+    command: -conf /etc/coredns/Corefile
+    ports:
+      - "5353:53/udp"
+      - "5353:53/tcp"
+    volumes:
+      - ./infra/extras/coredns:/etc/coredns:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  registry:
+    image: registry:2
+    container_name: aws-dummy-system-registry
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./storage/registry:/var/lib/registry
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  airflow:
+    image: apache/airflow:2.10.4-python3.11
+    container_name: aws-dummy-system-airflow
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./storage/airflow:/opt/airflow/logs
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  opensearch:
+    image: opensearchproject/opensearch:2.18.0
+    container_name: aws-dummy-system-opensearch
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - ./storage/opensearch:/usr/share/opensearch/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: aws-dummy-system-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    volumes:
+      - ./storage/redpanda:/var/lib/kafka/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  trino:
+    image: trinodb/trino:467
+    container_name: aws-dummy-system-trino
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./infra/extras/trino/catalog:/etc/trino/catalog:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: aws-dummy-system-litellm
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./infra/extras/litellm/config.yaml:/app/config.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: aws-dummy-system-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  sftp:
+    image: atmoz/sftp:latest
+    container_name: aws-dummy-system-sftp
+    command: "${SFTP_USER:-biouser}:${SFTP_PASSWORD}:1000:1000:upload"
+    ports:
+      - "2222:22"
+    volumes:
+      - ./storage/minio:/home/${SFTP_USER:-biouser}/upload
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: aws-dummy-system-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/extras/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./storage/prometheus:/prometheus
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: aws-dummy-system-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./storage/grafana:/var/lib/grafana
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: aws-dummy-system-loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./infra/extras/monitoring/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - ./storage/loki:/loki
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: aws-dummy-system-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "3200:3200"
+    volumes:
+      - ./infra/extras/monitoring/tempo.yml:/etc/tempo.yaml:ro
+      - ./storage/tempo:/tmp/tempo
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+networks:
+  infra-network:
+    name: bio-infra-network
+    driver: bridge

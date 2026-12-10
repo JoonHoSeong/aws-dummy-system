@@ -130,28 +130,25 @@ flowchart TB
 cp .env.infra.example .env.infra
 # .env.infra 내 CHANGE_ME_* 값을 강력한 랜덤 비밀번호로 교체하세요.
 chmod 600 .env.infra
+ln -sf .env.infra .env
 
 mkdir -p storage/{minio,postgres,redis,localstack,backups,ec2-volumes,opensearch,redpanda,airflow,grafana,loki,prometheus,tempo,registry}
 docker build -t bio-ec2-ubuntu:24.04 ./ec2-system/base-image
 ```
 
-### 스택 기동 / 중지 / 검증
+### 스택 기동 / 중지 / 검증 (단일 통합 Compose)
 ```bash
-# 전체 기동
-docker compose --env-file .env.infra -f docker-compose.infra.yml --profile backup up -d --build
-docker compose --env-file .env.infra -f docker-compose.batch.yml up -d --build
-docker compose --env-file .env.infra -f docker-compose.ec2.yml up -d --build
-docker compose --env-file .env.infra -f docker-compose.extras.yml up -d
+# 전체 23개 서비스 한 번에 기동
+docker compose up -d --build
 
 # 통합 E2E 검증 (코어 + GPU Batch 대기/실행 + EC2 + 확장 엔드포인트)
 ./scripts/verify_infra.sh
 
 # 전체 중지 (데이터는 ./storage/에 유지)
-docker compose -f docker-compose.extras.yml down
-docker compose -f docker-compose.ec2.yml down
-docker compose -f docker-compose.batch.yml down
-docker compose -f docker-compose.infra.yml --profile backup down
+docker compose down
 ```
+
+> **서버 재시작(재부팅) 시 자동 복구**: 호스트 `docker.service`가 부팅 시 자동 실행(`enabled`)되며, 1회성 초기화(`minio-init`)를 제외한 **모든 23개 컨테이너에 `restart: unless-stopped`**가 적용되어 서버 재부팅 후에도 자동으로 다시 기동됩니다. (선택적으로 코어/배치/EC2/확장 스택만 분리 실행하려면 `docker-compose.{infra,batch,ec2,extras}.yml`을 개별 사용할 수 있습니다.)
 
 ---
 
