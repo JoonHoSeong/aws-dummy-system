@@ -1,0 +1,22 @@
+$ORIGIN bio-coscientist.local.
+$TTL 300
+@       IN SOA  ns1.bio-coscientist.local. admin.bio-coscientist.local. (
+                2026121001 ; serial
+                3600       ; refresh
+                600        ; retry
+                86400      ; expire
+                300 )      ; minimum
+        IN NS   ns1.bio-coscientist.local.
+
+ns1         IN A 127.0.0.1
+infra       IN A 127.0.0.1
+minio       IN A 127.0.0.1
+postgres    IN A 127.0.0.1
+redis       IN A 127.0.0.1
+localstack  IN A 127.0.0.1
+batch       IN A 127.0.0.1
+ec2         IN A 127.0.0.1
+auth        IN A 127.0.0.1
+airflow     IN A 127.0.0.1
+trino       IN A 127.0.0.1
+litellm     IN A 127.0.0.1

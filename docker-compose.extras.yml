@@ -1,0 +1,224 @@
+services:
+  # ===========================================
+  # 인증 / 보안 / 네트워크 (Cognito, ALB/WAF/CF, Route53)
+  # ===========================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: infra-keycloak
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    ports:
+      - "8180:8080"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  traefik:
+    image: traefik:v3.2
+    container_name: infra-traefik
+    ports:
+      - "8880:80"
+      - "8444:443"
+      - "8888:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/extras/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  coredns:
+    image: coredns/coredns:1.12.0
+    container_name: infra-coredns
+    command: -conf /etc/coredns/Corefile
+    ports:
+      - "5353:53/udp"
+      - "5353:53/tcp"
+    volumes:
+      - ./infra/extras/coredns:/etc/coredns:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 컨테이너 / 워크플로우 (ECR, MWAA)
+  # ===========================================
+  registry:
+    image: registry:2
+    container_name: infra-registry
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./storage/registry:/var/lib/registry
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  airflow:
+    image: apache/airflow:2.10.4-python3.11
+    container_name: infra-airflow
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./storage/airflow:/opt/airflow/logs
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 데이터 / 검색 / AI·ML (OpenSearch, MSK, Athena, Bedrock)
+  # ===========================================
+  opensearch:
+    image: opensearchproject/opensearch:2.18.0
+    container_name: infra-opensearch
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - ./storage/opensearch:/usr/share/opensearch/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: infra-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    volumes:
+      - ./storage/redpanda:/var/lib/kafka/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  trino:
+    image: trinodb/trino:467
+    container_name: infra-trino
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./infra/extras/trino/catalog:/etc/trino/catalog:ro
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: infra-litellm
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./infra/extras/litellm/config.yaml:/app/config.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 알림 / 파일 전송 (SES UI, Transfer Family)
+  # ===========================================
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: infra-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  sftp:
+    image: atmoz/sftp:latest
+    container_name: infra-sftp
+    command: "${SFTP_USER:-biouser}:${SFTP_PASSWORD}:1000:1000:upload"
+    ports:
+      - "2222:22"
+    volumes:
+      - ./storage/minio:/home/${SFTP_USER:-biouser}/upload
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # 관측성 (Prometheus, Grafana, Loki, Tempo)
+  # ===========================================
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: infra-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/extras/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./storage/prometheus:/prometheus
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: infra-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./storage/grafana:/var/lib/grafana
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: infra-loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./infra/extras/monitoring/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - ./storage/loki:/loki
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: infra-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "3200:3200"
+    volumes:
+      - ./infra/extras/monitoring/tempo.yml:/etc/tempo.yaml:ro
+      - ./storage/tempo:/tmp/tempo
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+networks:
+  infra-network:
+    external: true
+    name: bio-infra-network
