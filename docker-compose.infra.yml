@@ -1,0 +1,191 @@
+services:
+  # ===========================================
+  # MinIO (Amazon S3 호환 오브젝트 스토리지)
+  # ===========================================
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: infra-minio
+    user: "1012:1013"
+    command: server /data --console-address ":9001" --address ":9000"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_REGION: ${MINIO_REGION:-ap-northeast-2}
+    volumes:
+      - ./storage/minio:/data
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  minio-init:
+    image: python:3.12-alpine
+    container_name: infra-minio-init
+    depends_on:
+      - minio
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_REGION: ${MINIO_REGION:-ap-northeast-2}
+      BUCKETS: "${MINIO_BUCKET_DATA:-bio-data},${MINIO_BUCKET_CHECKPOINTS:-bio-checkpoints},${MINIO_BUCKET_BATCH:-batch-artifacts}"
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        pip install -q boto3 && python3 -c "
+        import os, time, urllib.request, boto3
+        from botocore.exceptions import ClientError
+        for _ in range(30):
+            try:
+                if urllib.request.urlopen('http://minio:9000/minio/health/live', timeout=2).status == 200:
+                    break
+            except Exception:
+                time.sleep(2)
+        s3 = boto3.client('s3', endpoint_url='http://minio:9000', aws_access_key_id=os.environ['MINIO_ACCESS_KEY'], aws_secret_access_key=os.environ['MINIO_SECRET_KEY'], region_name=os.environ['MINIO_REGION'])
+        for b in os.environ['BUCKETS'].split(','):
+            b = b.strip()
+            if not b: continue
+            try:
+                s3.head_bucket(Bucket=b)
+            except ClientError:
+                s3.create_bucket(Bucket=b, CreateBucketConfiguration={'LocationConstraint': os.environ['MINIO_REGION']})
+                print('Created bucket:', b)
+        print('MinIO initialization complete')
+        "
+    networks:
+      - infra-network
+    restart: "no"
+
+  # ===========================================
+  # PostgreSQL 16 + Apache AGE + pgvector
+  # ===========================================
+  postgres:
+    build:
+      context: ./docker/postgres-age-pgvector
+      dockerfile: Dockerfile
+    image: bio-postgres-age-pgvector:16
+    container_name: infra-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    command: >
+      postgres
+      -c shared_preload_libraries=age,vector
+      -c max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      -c shared_buffers=${POSTGRES_SHARED_BUFFERS:-4GB}
+      -c work_mem=${POSTGRES_WORK_MEM:-64MB}
+      -c maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-512MB}
+      -c effective_cache_size=16GB
+      -c random_page_cost=1.1
+      -c wal_buffers=16MB
+      -c checkpoint_completion_target=0.9
+      -c logging_collector=off
+      -c log_min_duration_statement=1000
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - ./storage/postgres:/var/lib/postgresql/data
+      - ./infra/localstack/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bio_coscientist}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # Valkey / Redis (Pub/Sub + Stream + Cache)
+  # ===========================================
+  redis:
+    image: valkey/valkey:8-alpine
+    container_name: infra-redis
+    command: >
+      valkey-server
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-8gb}
+      --maxmemory-policy ${REDIS_MAXMEMORY_POLICY:-allkeys-lru}
+      --requirepass ${REDIS_PASSWORD}
+      --tcp-backlog 65535
+      --timeout 300
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./storage/redis:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # LocalStack 3.5 (20개 AWS 서비스 에뮬레이터)
+  # ===========================================
+  localstack:
+    image: localstack/localstack:3.5
+    container_name: infra-localstack
+    ports:
+      - "${LOCALSTACK_PORT:-4566}:4566"
+    environment:
+      SERVICES: sqs,sns,secretsmanager,ssm,iam,sts,events,dynamodb,dynamodbstreams,lambda,kms,logs,cloudwatch,kinesis,firehose,ses,apigateway,stepfunctions,cloudformation,s3,ec2
+      DEBUG: 0
+      PERSISTENCE: 1
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-2}
+      LAMBDA_DOCKER_NETWORK: bio-infra-network
+    volumes:
+      - ./storage/localstack:/var/lib/localstack
+      - ./infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+  # ===========================================
+  # PostgreSQL Backup Cron (backup 프로파일)
+  # ===========================================
+  backup:
+    image: postgres:16-alpine
+    container_name: infra-backup
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 2 * * *}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - ./storage/backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: /bin/sh
+    command: -c "echo \"$$BACKUP_SCHEDULE /backup.sh\" | crontab - && crond -f -l 2"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - infra-network
+    restart: unless-stopped
+    profiles:
+      - backup
+
+networks:
+  infra-network:
+    name: bio-infra-network
+    driver: bridge

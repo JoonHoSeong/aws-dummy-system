@@ -1,0 +1,11 @@
+bio-coscientist.local:53 {
+    file /etc/coredns/db.bio-coscientist.local
+    log
+    errors
+}
+
+.:53 {
+    forward . 8.8.8.8 1.1.1.1
+    cache 30
+    errors
+}

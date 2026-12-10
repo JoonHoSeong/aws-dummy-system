@@ -1,16 +1,26 @@
-# Runtime storage & secrets
+# Runtime storage, secrets & keys
 storage/
-.env.infra
+.env
+.env.*
+!.env.infra.example
 *.dump
+*.log
+*.pem
+*.key
 
 # Python
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
 # OS / Editor
 .DS_Store
+Thumbs.db
 *.swp
 *.swo
+.vscode/
+.idea/

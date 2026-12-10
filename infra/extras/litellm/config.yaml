@@ -1,0 +1,9 @@
+model_list:
+  - model_name: bedrock/qwen4-local
+    litellm_params:
+      model: openai/qwen4
+      api_base: http://host.docker.internal:18000/v1
+      api_key: dummy-local-key
+
+general_settings:
+  master_key: sk-local-dummy-litellm
