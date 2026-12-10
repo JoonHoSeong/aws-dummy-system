@@ -257,7 +257,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
       EC2_DOCKER_NETWORK: bio-infra-network
-      EC2_HOST_VOLUMES_DIR: /joonhoseong_nas/NAS/Tool/local-aws-dummy-system/storage/ec2-volumes
+      EC2_HOST_VOLUMES_DIR: ${EC2_HOST_VOLUMES_DIR:-./storage/ec2-volumes}
       ALLOWED_GPU_IDS: ${ALLOWED_GPU_IDS:-0,1}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

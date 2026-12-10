@@ -3,6 +3,7 @@ storage/
 .env
 .env.*
 !.env.infra.example
+.tasklog.json
 *.dump
 *.log
 *.pem
