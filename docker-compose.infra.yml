@@ -4,7 +4,7 @@ services:
   # ===========================================
   minio:
     image: cgr.dev/chainguard/minio:latest
-    container_name: infra-minio
+    container_name: aws-dummy-system-minio
     user: "1012:1013"
     command: server /data --console-address ":9001" --address ":9000"
     ports:
@@ -23,7 +23,7 @@ services:
 
   minio-init:
     image: python:3.12-alpine
-    container_name: infra-minio-init
+    container_name: aws-dummy-system-minio-init
     depends_on:
       - minio
     environment:
@@ -67,7 +67,7 @@ services:
       context: ./docker/postgres-age-pgvector
       dockerfile: Dockerfile
     image: bio-postgres-age-pgvector:16
-    container_name: infra-postgres
+    container_name: aws-dummy-system-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -106,7 +106,7 @@ services:
   # ===========================================
   redis:
     image: valkey/valkey:8-alpine
-    container_name: infra-redis
+    container_name: aws-dummy-system-redis
     command: >
       valkey-server
       --appendonly yes
@@ -134,7 +134,7 @@ services:
   # ===========================================
   localstack:
     image: localstack/localstack:3.5
-    container_name: infra-localstack
+    container_name: aws-dummy-system-localstack
     ports:
       - "${LOCALSTACK_PORT:-4566}:4566"
     environment:
@@ -164,7 +164,7 @@ services:
   # ===========================================
   backup:
     image: postgres:16-alpine
-    container_name: infra-backup
+    container_name: aws-dummy-system-backup
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}

@@ -101,7 +101,7 @@ def run_job_container(job: dict, gpu_ids: List[int]):
             environment=env,
             network=DOCKER_NETWORK,
             detach=True,
-            name=f"batch-{job_id}",
+            name=f"aws-dummy-system-batch-{job_id}",
             device_requests=[DeviceRequest(device_ids=[str(g) for g in gpu_ids], capabilities=[["gpu"]])],
         )
         with get_db() as conn:

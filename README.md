@@ -92,34 +92,34 @@ flowchart TB
 ### A. 코어 인프라 (`docker-compose.infra.yml`)
 | 서비스 | 컨테이너 | 호스트 포트 | 대응 AWS 서비스 |
 |---|---|---|---|
-| **MinIO** | `infra-minio` | `9000` (API), `9001` (Console) | Amazon S3 |
-| **PostgreSQL + AGE + pgvector** | `infra-postgres` | `5433` → `5432` | Amazon RDS + Neptune(그래프) + pgvector |
-| **Valkey (Redis)** | `infra-redis` | `6379` | Amazon ElastiCache (Redis) |
-| **LocalStack 3.5** | `infra-localstack` | `4566` | `sqs`, `sns`, `secretsmanager`, `ssm`, `iam`, `sts`, `events`, `dynamodb`, `dynamodbstreams`, `lambda`, `kms`, `logs`, `cloudwatch`, `kinesis`, `firehose`, `ses`, `apigateway`, `stepfunctions`, `cloudformation`, `s3`, `ec2` |
-| **Backup Cron** (`backup` 프로파일) | `infra-backup` | - | AWS Backup (`pg_dump` 일일 스냅샷) |
+| **MinIO** | `aws-dummy-system-minio` | `9000` (API), `9001` (Console) | Amazon S3 |
+| **PostgreSQL + AGE + pgvector** | `aws-dummy-system-postgres` | `5433` → `5432` | Amazon RDS + Neptune(그래프) + pgvector |
+| **Valkey (Redis)** | `aws-dummy-system-redis` | `6379` | Amazon ElastiCache (Redis) |
+| **LocalStack 3.5** | `aws-dummy-system-localstack` | `4566` | `sqs`, `sns`, `secretsmanager`, `ssm`, `iam`, `sts`, `events`, `dynamodb`, `dynamodbstreams`, `lambda`, `kms`, `logs`, `cloudwatch`, `kinesis`, `firehose`, `ses`, `apigateway`, `stepfunctions`, `cloudformation`, `s3`, `ec2` |
+| **Backup Cron** (`backup` 프로파일) | `aws-dummy-system-backup` | - | AWS Backup (`pg_dump` 일일 스냅샷) |
 
 ### B. GPU Batch & EC2 컴퓨팅 (`docker-compose.batch.yml`, `docker-compose.ec2.yml`)
 | 서비스 | 컨테이너 | 호스트 포트 | 핵심 기능 |
 |---|---|---|---|
-| **Batch Control API** | `infra-batch-api` | `8088` | Job Definition 등록, Job 제출/상태 조회/취소 |
-| **GPU Batch Worker** | `infra-batch-worker` | - | `ALLOWED_GPU_IDS`(기본 `0,1`) 여유 VRAM 검사 → 부족 시 `RUNNABLE` 대기 → 자원 확보 시 실행 + MinIO 로그 업로드 |
-| **EC2 Instance Manager** | `infra-ec2-api` | `8089`, `22000-22099` | `t3.micro`~`g6.xlarge` 타입별 CPU/RAM/GPU 제한 컨테이너 생성, SSH 키/UserData/EBS 마운트, Stop/Start/Terminate, AMI 스냅샷 |
+| **Batch Control API** | `aws-dummy-system-batch-api` | `8088` | Job Definition 등록, Job 제출/상태 조회/취소 |
+| **GPU Batch Worker** | `aws-dummy-system-batch-worker` | - | `ALLOWED_GPU_IDS`(기본 `0,1`) 여유 VRAM 검사 → 부족 시 `RUNNABLE` 대기 → 자원 확보 시 실행 + MinIO 로그 업로드 |
+| **EC2 Instance Manager** | `aws-dummy-system-ec2-api` | `8089`, `22000-22099` | `t3.micro`~`g6.xlarge` 타입별 CPU/RAM/GPU 제한 컨테이너 생성, SSH 키/UserData/EBS 마운트, Stop/Start/Terminate, AMI 스냅샷 |
 
 ### C. 확장 AWS 더미 15종 (`docker-compose.extras.yml`)
 | 서비스 | 컨테이너 | 호스트 포트 | 대응 AWS 서비스 |
 |---|---|---|---|
-| **Keycloak** | `infra-keycloak` | `8180` | Amazon Cognito |
-| **Traefik** | `infra-traefik` | `8880` (HTTP), `8444` (HTTPS), `8888` (UI) | ALB / WAF / CloudFront |
-| **CoreDNS** | `infra-coredns` | `5353` (TCP/UDP) | Amazon Route 53 |
-| **Docker Registry** | `infra-registry` | `5000` | Amazon ECR |
-| **Apache Airflow** | `infra-airflow` | `8082` | Amazon MWAA |
-| **OpenSearch** | `infra-opensearch` | `9200` | Amazon OpenSearch Service |
-| **Apache Kafka (KRaft)** | `infra-kafka` | `9092` | Amazon MSK |
-| **Trino** | `infra-trino` | `8080` | Amazon Athena / Glue |
-| **LiteLLM Proxy** | `infra-litellm` | `4000` | Amazon Bedrock / SageMaker Proxy |
-| **Mailpit** | `infra-mailpit` | `1025` (SMTP), `8025` (UI) | Amazon SES |
-| **SFTP Server** | `infra-sftp` | `2222` | AWS Transfer Family |
-| **Prometheus / Grafana / Loki / Tempo** | `infra-{prometheus,grafana,loki,tempo}` | `9090`, `3000`, `3100`, `3200` | CloudWatch + X-Ray 관측성 스택 |
+| **Keycloak** | `aws-dummy-system-keycloak` | `8180` | Amazon Cognito |
+| **Traefik** | `aws-dummy-system-traefik` | `8880` (HTTP), `8444` (HTTPS), `8888` (UI) | ALB / WAF / CloudFront |
+| **CoreDNS** | `aws-dummy-system-coredns` | `5353` (TCP/UDP) | Amazon Route 53 |
+| **Docker Registry** | `aws-dummy-system-registry` | `5000` | Amazon ECR |
+| **Apache Airflow** | `aws-dummy-system-airflow` | `8082` | Amazon MWAA |
+| **OpenSearch** | `aws-dummy-system-opensearch` | `9200` | Amazon OpenSearch Service |
+| **Apache Kafka (KRaft)** | `aws-dummy-system-kafka` | `9092` | Amazon MSK |
+| **Trino** | `aws-dummy-system-trino` | `8080` | Amazon Athena / Glue |
+| **LiteLLM Proxy** | `aws-dummy-system-litellm` | `4000` | Amazon Bedrock / SageMaker Proxy |
+| **Mailpit** | `aws-dummy-system-mailpit` | `1025` (SMTP), `8025` (UI) | Amazon SES |
+| **SFTP Server** | `aws-dummy-system-sftp` | `2222` | AWS Transfer Family |
+| **Prometheus / Grafana / Loki / Tempo** | `aws-dummy-system-{prometheus,grafana,loki,tempo}` | `9090`, `3000`, `3100`, `3200` | CloudWatch + X-Ray 관측성 스택 |
 
 ---
 
@@ -251,7 +251,7 @@ SELECT * FROM cypher('bio_graph', $$ MATCH (n) RETURN n LIMIT 5 $$) AS (v agtype
 | **PostgreSQL 포트 (`5433`)** | 호스트의 기존 PostgreSQL(`5432`)과 충돌을 피하기 위해 `5433`으로 노출 |
 | **Traefik (`8880`/`8444`) & CoreDNS (`5353`)** | 호스트의 `80`/`443`/`53` 점유를 회피하기 위해 비충돌 포트 사용 |
 | **MinIO UID (`1012:1013`)** | `cgr.dev/chainguard/minio` 컨테이너의 `./storage/minio` 쓰기 권한을 위해 호스트 UID 매핑 |
-| **Kafka KRaft (`infra-kafka`)** | NFS 환경에서 Redpanda Seastar AIO(`io_submit`) 미지원 문제를 회피하기 위해 Apache Kafka 3.9 KRaft 사용 |
+| **Kafka KRaft (`aws-dummy-system-kafka`)** | NFS 환경에서 Redpanda Seastar AIO(`io_submit`) 미지원 문제를 회피하기 위해 Apache Kafka 3.9 KRaft 사용 |
 | **GPU Batch (`GPU 0, 1`)** | `GPU 2`의 기존 추론 서비스 보호를 위해 `ALLOWED_GPU_IDS=0,1` 제한 |
 
 </details>
