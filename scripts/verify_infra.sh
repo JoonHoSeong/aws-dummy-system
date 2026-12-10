@@ -56,9 +56,11 @@ for name_url in \
   "Grafana:http://127.0.0.1:3000/api/health" \
   "OpenSearch:http://127.0.0.1:9200/_cluster/health" \
   "Trino:http://127.0.0.1:8080/v1/info" \
+  "Airflow:http://127.0.0.1:8082/health" \
+  "LiteLLM:http://127.0.0.1:4000/health/liveliness" \
   "Keycloak:http://127.0.0.1:8180/" \
-  "Loki:http://127.0.0.1:3100/ready" \
-  "Tempo:http://127.0.0.1:3200/ready"
+  "Loki:http://127.0.0.1:3100/metrics" \
+  "Tempo:http://127.0.0.1:3200/metrics"
 do
   NAME="${name_url%%:*}"
   URL="${name_url#*:}"
