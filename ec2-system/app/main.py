@@ -18,7 +18,7 @@ PG_DSN = os.environ.get(
     f"postgresql://{os.environ.get('POSTGRES_USER', 'postgres')}:{os.environ.get('POSTGRES_PASSWORD', 'postgres')}@postgres:5432/{os.environ.get('POSTGRES_DB', 'bio_coscientist')}",
 )
 DOCKER_NETWORK = os.environ.get("EC2_DOCKER_NETWORK", "bio-infra-network")
-HOST_STORAGE_ROOT = os.environ.get("EC2_HOST_VOLUMES_DIR", "/joonhoseong_nas/NAS/Tool/local-aws-dummy-system/storage/ec2-volumes")
+HOST_STORAGE_ROOT = os.environ.get("EC2_HOST_VOLUMES_DIR", "./storage/ec2-volumes")
 ALLOWED_GPU_IDS = [x.strip() for x in os.environ.get("ALLOWED_GPU_IDS", "0,1").split(",") if x.strip()]
 
 INSTANCE_TYPES = {
