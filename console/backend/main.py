@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from routers import data_services, localstack_ext
 from security import (
     CONSOLE_TOTP_ENABLED,
     SESSION_COOKIE_NAME,
@@ -34,7 +35,9 @@ from security import (
     write_audit_log,
 )
 
-app = FastAPI(title="AWS Dummy System Web Console", version="1.1.0")
+app = FastAPI(title="AWS Dummy System Web Console", version="1.2.0")
+app.include_router(localstack_ext.router)
+app.include_router(data_services.router)
 
 BATCH_API_URL = os.environ.get("BATCH_API_URL", "http://batch-api:8088")
 EC2_API_URL = os.environ.get("EC2_API_URL", "http://ec2-api:8089")

@@ -21,15 +21,16 @@ export async function api(path, options = {}) {
     credentials: "same-origin",
   });
 
-  if (res.status === 401) {
-    throw new Error("AUTH_REQUIRED");
-  }
   const text = await res.text();
   let data = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
     data = { detail: text };
+  }
+
+  if (res.status === 401 && path !== "/api/auth/login") {
+    throw new Error("AUTH_REQUIRED");
   }
   if (!res.ok) {
     throw new Error(data.detail || `HTTP ${res.status}`);
