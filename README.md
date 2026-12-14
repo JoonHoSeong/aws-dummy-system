@@ -76,7 +76,7 @@ flowchart TB
 
 | 서비스 | 용도 | 접속 URL | 기본 계정 |
 |---|---|---|---|
-| **AWS Dummy Web Console** | 통합 웹 GUI (컨테이너·GPU Batch·EC2 터미널·AWS 리소스·감사 로그) | `http://127.0.0.1:8090` | `.env.infra` (`CONSOLE_ADMIN_USER` + TOTP 2FA) |
+| **AWS Dummy Web Console (v1.2)** | AWS Management Console 스타일 통합 웹 GUI (42개 서비스 전체: EC2·터미널·AMI, GPU Batch, LocalStack 21종, RDS/AGE/Valkey, 확장 15종, CloudTrail 감사 로그) | `http://127.0.0.1:8090` | `.env.infra` (`CONSOLE_ADMIN_USER` + TOTP 2FA) |
 | **MinIO Console** | S3 버킷/객체 관리 | `http://127.0.0.1:9001` | `.env.infra` (`MINIO_ROOT_USER`) |
 | **Grafana** | 메트릭·로그·트레이싱 대시보드 | `http://127.0.0.1:3000` | `.env.infra` (`GRAFANA_ADMIN_USER`) |
 | **Prometheus** | 메트릭 타겟 및 PromQL 조회 | `http://127.0.0.1:9090` | - |

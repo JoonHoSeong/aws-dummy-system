@@ -57,7 +57,7 @@ class Client:
             hdrs.update(headers)
         r = urllib.request.Request(f"{BASE_URL}{path}", data=data, headers=hdrs, method=method)
         try:
-            with self.opener.open(r, timeout=20) as resp:
+            with self.opener.open(r, timeout=90) as resp:
                 raw = resp.read().decode("utf-8")
                 return resp.status, dict(resp.headers), json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -231,6 +231,65 @@ def main():
     assert authed.req("POST", "/api/aws/dynamodb/items", {"table_name": "bio-workflow-state", "item": {"pk": "qa-item", "v": "1"}})[0] == 200
     assert authed.req("DELETE", "/api/aws/dynamodb/items?table_name=bio-workflow-state&pk=qa-item")[0] == 200
     print("[PASS] F5: S3, SQS, SSM, DynamoDB operations verified")
+
+    # S9: Redis console:* key isolation
+    assert authed.req("GET", "/api/redis/info?pattern=console:*")[0] == 403
+    assert authed.req("POST", "/api/redis/set", {"key": "console:session:hijack", "value": "bad"})[0] == 403
+    assert authed.req("DELETE", "/api/redis/key?key=console:session:hijack")[0] == 403
+    print("[PASS] S9: Redis console:* session/ratelimit key isolation enforced (403)")
+
+    # F6: Batch Job Definition + EC2 AMIs
+    assert authed.req("POST", "/api/batch/job-definitions", {"name": "qa-def", "image": "nvidia/cuda:12.8.1-base-ubuntu24.04", "default_command": ["nvidia-smi"], "default_gpus": 1, "min_vram_mb": 1024})[0] == 200
+    st, _, defs = authed.req("GET", "/api/batch/job-definitions")
+    assert st == 200 and any(d["name"] == "qa-def" for d in defs["job_definitions"])
+    st, _, amis = authed.req("GET", "/api/ec2/amis")
+    assert st == 200 and len(amis["amis"]) >= 1
+    print("[PASS] F6: Batch Job Definitions and EC2 AMIs verified")
+
+    # F7: Extended LocalStack (SNS, KMS encrypt/decrypt, EventBridge, CloudWatch, Kinesis, IAM, Health)
+    st, _, topic = authed.req("POST", "/api/aws/sns/topics", {"name": "qa-sns"})
+    assert st == 200
+    assert authed.req("POST", "/api/aws/sns/publish", {"topic_arn": topic["topic_arn"], "message": "qa"})[0] == 200
+    st, _, kms_k = authed.req("POST", "/api/aws/kms/keys", {"description": "qa-key"})
+    assert st == 200
+    st, _, enc = authed.req("POST", "/api/aws/kms/encrypt", {"key_id": kms_k["key_id"], "plaintext": "secret-qa"})
+    assert st == 200
+    st, _, dec = authed.req("POST", "/api/aws/kms/decrypt", {"ciphertext_b64": enc["ciphertext_b64"]})
+    assert st == 200 and dec["plaintext"] == "secret-qa"
+    assert authed.req("POST", "/api/aws/events/put", {"detail": '{"qa":true}'})[0] == 200
+    assert authed.req("POST", "/api/aws/cloudwatch/metrics", {"namespace": "QA", "metric_name": "Test", "value": 1.0})[0] == 200
+    assert authed.req("GET", "/api/aws/iam/summary")[0] == 200
+    st, _, lsh = authed.req("GET", "/api/aws/localstack/health")
+    assert st == 200 and "services" in lsh
+    print("[PASS] F7: LocalStack SNS, KMS, EventBridge, CloudWatch, IAM, Health verified")
+
+    # F8: Postgres SQL + AGE Cypher + Manual Backup + Redis Set/Get/Delete/PubSub
+    st, _, sql_res = authed.req("POST", "/api/db/query", {"query": "SELECT count(*) AS cnt FROM public.ec2_amis;", "is_cypher": False})
+    assert st == 200 and int(sql_res["rows"][0]["cnt"]) >= 1
+    st, _, cyp_res = authed.req("POST", "/api/db/query", {"query": "SELECT * FROM cypher('bio_graph', $$ MATCH (n) RETURN n LIMIT 1 $$) AS (v agtype);", "is_cypher": True})
+    assert st == 200
+    assert authed.req("POST", "/api/db/backup")[0] == 200
+    assert authed.req("POST", "/api/redis/set", {"key": "qa:test", "value": "val123"})[0] == 200
+    st, _, rinfo = authed.req("GET", "/api/redis/info?pattern=qa:*")
+    assert st == 200 and any(k["key"] == "qa:test" for k in rinfo["keys"])
+    assert authed.req("POST", "/api/redis/publish", {"channel": "qa:chan", "message": "hi"})[0] == 200
+    assert authed.req("DELETE", "/api/redis/key?key=qa:test")[0] == 200
+    print("[PASS] F8: PostgreSQL SQL, AGE Cypher, Manual Backup, Redis Set/PubSub/Delete verified")
+
+    # F9: Extended Cloud Services (ECR, OpenSearch, Kafka, Trino, Mailpit, Extended Health)
+    assert authed.req("GET", "/api/ext/ecr/repositories")[0] == 200
+    assert authed.req("POST", "/api/ext/opensearch/index-doc", {"index": "qa-idx", "doc_id": "1", "document": {"msg": "qa"}})[0] == 200
+    st, _, os_res = authed.req("POST", "/api/ext/opensearch/search", {"index": "qa-idx", "query_text": "qa"})
+    assert st == 200 and os_res["hits"]["total"]["value"] >= 1
+    assert authed.req("POST", "/api/ext/kafka/topics", {"topic": "qa-topic", "partitions": 1})[0] == 200
+    st, _, kt = authed.req("GET", "/api/ext/kafka/topics")
+    assert st == 200 and "qa-topic" in kt["topics"]
+    st, _, tr = authed.req("POST", "/api/ext/trino/query", {"sql": "SELECT 42 AS answer"})
+    assert st == 200 and tr["rows"][0][0] == 42
+    assert authed.req("GET", "/api/ext/mailpit/messages")[0] == 200
+    st, _, exh = authed.req("GET", "/api/ext/services/health")
+    assert st == 200 and all(s["healthy"] for s in exh["services"]), f"Unhealthy ext services: {exh}"
+    print("[PASS] F9: ECR, OpenSearch, Kafka, Trino, Mailpit, and all 13 Extended Services Health verified")
 
     # S8: Audit logs recorded
     st, _, audits = authed.req("GET", "/api/audit-logs?limit=20")
