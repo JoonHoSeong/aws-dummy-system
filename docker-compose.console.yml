@@ -1,0 +1,53 @@
+services:
+  console:
+    build:
+      context: ./console
+      dockerfile: Dockerfile
+    image: bio-aws-dummy-console:latest
+    container_name: aws-dummy-system-console
+    ports:
+      - "${CONSOLE_PORT:-8090}:8090"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bio_coscientist}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      S3_ENDPOINT_URL: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET_BATCH: ${MINIO_BUCKET_BATCH:-batch-artifacts}
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-ap-northeast-2}
+      BATCH_API_URL: http://batch-api:8088
+      EC2_API_URL: http://ec2-api:8089
+      CONSOLE_ADMIN_USER: ${CONSOLE_ADMIN_USER:-admin}
+      CONSOLE_ADMIN_PASSWORD: ${CONSOLE_ADMIN_PASSWORD}
+      CONSOLE_TOTP_ENABLED: ${CONSOLE_TOTP_ENABLED:-true}
+      CONSOLE_TOTP_SECRET: ${CONSOLE_TOTP_SECRET:-}
+      CONSOLE_SESSION_TTL_SECONDS: ${CONSOLE_SESSION_TTL_SECONDS:-1800}
+      CONSOLE_RATE_LIMIT_MAX_ATTEMPTS: ${CONSOLE_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      CONSOLE_RATE_LIMIT_WINDOW_SECONDS: ${CONSOLE_RATE_LIMIT_WINDOW_SECONDS:-300}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - infra-network
+
+networks:
+  infra-network:
+    external: true
+    name: bio-infra-network

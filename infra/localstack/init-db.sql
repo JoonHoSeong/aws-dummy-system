@@ -97,3 +97,18 @@ CREATE TABLE IF NOT EXISTS public.ec2_instances (
     tags JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Web GUI Console: Audit Logs
+CREATE TABLE IF NOT EXISTS public.console_audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(128) NOT NULL,
+    client_ip VARCHAR(64) NOT NULL,
+    action VARCHAR(128) NOT NULL,
+    target VARCHAR(255) DEFAULT '',
+    status VARCHAR(32) NOT NULL,
+    detail TEXT DEFAULT '',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_console_audit_logs_created_at
+    ON public.console_audit_logs (created_at DESC);

@@ -14,10 +14,10 @@ curl -fsS http://127.0.0.1:${LOCALSTACK_PORT:-4566}/_localstack/health >/dev/nul
 echo "=== 2. GPU Batch API & Waiting/Execution E2E ==="
 curl -fsS http://127.0.0.1:${BATCH_API_PORT:-8088}/health >/dev/null && echo "[OK] Batch API"
 
-# Test A: Impossible VRAM (95000 MB) -> must stay RUNNABLE (waiting)
+# Test A: Impossible VRAM (200000 MB) -> must stay RUNNABLE (waiting)
 WAIT_JOB=$(curl -fsS -X POST http://127.0.0.1:${BATCH_API_PORT:-8088}/v1/jobs \
   -H "Content-Type: application/json" \
-  -d '{"job_name":"test-wait-vram","image":"nvidia/cuda:12.8.1-base-ubuntu24.04","command":["nvidia-smi"],"required_vram_mb":95000}' | python3 -c "import sys,json; print(json.load(sys.stdin)['job_id'])")
+  -d '{"job_name":"test-wait-vram","image":"nvidia/cuda:12.8.1-base-ubuntu24.04","command":["nvidia-smi"],"required_vram_mb":200000}' | python3 -c "import sys,json; print(json.load(sys.stdin)['job_id'])")
 sleep 5
 WAIT_STATUS=$(curl -fsS http://127.0.0.1:${BATCH_API_PORT:-8088}/v1/jobs/${WAIT_JOB} | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['status'])")
 echo "  Wait-Queue Job (${WAIT_JOB}) status=${WAIT_STATUS}"
@@ -60,7 +60,8 @@ for name_url in \
   "LiteLLM:http://127.0.0.1:4000/health/liveliness" \
   "Keycloak:http://127.0.0.1:8180/" \
   "Loki:http://127.0.0.1:3100/metrics" \
-  "Tempo:http://127.0.0.1:3200/metrics"
+  "Tempo:http://127.0.0.1:3200/metrics" \
+  "Console:http://127.0.0.1:8090/health"
 do
   NAME="${name_url%%:*}"
   URL="${name_url#*:}"

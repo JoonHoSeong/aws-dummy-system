@@ -76,6 +76,7 @@ flowchart TB
 
 | 서비스 | 용도 | 접속 URL | 기본 계정 |
 |---|---|---|---|
+| **AWS Dummy Web Console** | 통합 웹 GUI (컨테이너·GPU Batch·EC2 터미널·AWS 리소스·감사 로그) | `http://127.0.0.1:8090` | `.env.infra` (`CONSOLE_ADMIN_USER` + TOTP 2FA) |
 | **MinIO Console** | S3 버킷/객체 관리 | `http://127.0.0.1:9001` | `.env.infra` (`MINIO_ROOT_USER`) |
 | **Grafana** | 메트릭·로그·트레이싱 대시보드 | `http://127.0.0.1:3000` | `.env.infra` (`GRAFANA_ADMIN_USER`) |
 | **Prometheus** | 메트릭 타겟 및 PromQL 조회 | `http://127.0.0.1:9090` | - |
@@ -141,8 +142,11 @@ docker build -t bio-ec2-ubuntu:24.04 ./ec2-system/base-image
 # 전체 23개 서비스 한 번에 기동
 docker compose up -d --build
 
-# 통합 E2E 검증 (코어 + GPU Batch 대기/실행 + EC2 + 확장 엔드포인트)
+# 통합 E2E 검증 (코어 + GPU Batch 대기/실행 + EC2 + 확장 엔드포인트 + Console)
 ./scripts/verify_infra.sh
+
+# 웹 GUI 콘솔 보안 & 기능 QA 테스트
+python3 tests/qa_console.py
 
 # 전체 중지 (데이터는 ./storage/에 유지)
 docker compose down
