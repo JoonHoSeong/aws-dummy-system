@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import {
   Activity,
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -9,9 +10,12 @@ import {
   Database,
   Globe,
   HardDrive,
+  Info,
   KeyRound,
   LayoutGrid,
   LogOut,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
   Search,
   Server,
@@ -32,6 +36,17 @@ const TABS = [
   { id: "data", label: "RDS / AGE / Valkey", icon: HardDrive },
   { id: "extended", label: "Extended Services", icon: Database },
   { id: "audit", label: "CloudTrail / Audit", icon: ShieldCheck },
+];
+
+const RECENTLY_VISITED = [
+  { name: "EC2", desc: "Virtual Servers & SSH", tab: "ec2", icon: Server },
+  { name: "AWS Batch (GPU)", desc: "NVML GPU Waiting Queue", tab: "batch", icon: Cpu },
+  { name: "Amazon S3", desc: "MinIO Object Storage", tab: "aws", sub: "s3", icon: HardDrive },
+  { name: "RDS / AGE", desc: "PostgreSQL 16 + Cypher", tab: "data", icon: Database },
+  { name: "AWS Lambda", desc: "Serverless Functions", tab: "aws", sub: "lambda", icon: Cloud },
+  { name: "AWS KMS", desc: "Key Management & Crypto", tab: "aws", sub: "kms", icon: KeyRound },
+  { name: "OpenSearch", desc: "Full-Text & Vector", tab: "extended", sub: "opensearch", icon: Search },
+  { name: "MSK (Kafka)", desc: "KRaft Event Streaming", tab: "extended", sub: "kafka", icon: Activity },
 ];
 
 const SERVICE_CATALOG = [
@@ -68,6 +83,96 @@ const SERVICE_CATALOG = [
 ];
 
 const ALL_SERVICES = SERVICE_CATALOG.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })));
+
+const CONTEXT_NAV = {
+  ec2: {
+    title: "EC2 Dashboard",
+    items: [
+      { label: "Instances", action: "ec2_list" },
+      { label: "AMIs (Snapshots)", action: "ec2_amis" },
+      { label: "Launch Instance", action: "ec2_launch" },
+    ],
+    endpoint: "http://127.0.0.1:8089",
+    cli: "curl http://127.0.0.1:8089/v1/instances",
+    related: [{ name: "AWS Batch (GPU)", tab: "batch" }, { name: "CloudTrail / Audit", tab: "audit" }],
+  },
+  batch: {
+    title: "AWS Batch (GPU)",
+    items: [
+      { label: "Jobs Queue", action: "batch_jobs" },
+      { label: "Job Definitions", action: "batch_defs" },
+      { label: "Submit New Job", action: "batch_submit" },
+    ],
+    endpoint: "http://127.0.0.1:8088",
+    cli: "curl http://127.0.0.1:8088/v1/jobs",
+    related: [{ name: "Amazon S3 (Logs)", tab: "aws", sub: "s3" }, { name: "EC2", tab: "ec2" }],
+  },
+  aws: {
+    title: "LocalStack & S3",
+    items: [
+      { label: "S3 Buckets (MinIO)", sub: "s3" },
+      { label: "SQS Queues", sub: "sqs" },
+      { label: "SNS Topics", sub: "sns" },
+      { label: "Lambda Functions", sub: "lambda" },
+      { label: "EventBridge / StepFn", sub: "events" },
+      { label: "KMS Keys", sub: "kms" },
+      { label: "CloudWatch", sub: "cw" },
+      { label: "Kinesis / Firehose", sub: "kinesis" },
+      { label: "SSM & Secrets", sub: "ssm" },
+      { label: "DynamoDB", sub: "dynamodb" },
+      { label: "IAM / APIGW / SES", sub: "iam" },
+      { label: "Service Matrix (21)", sub: "health" },
+    ],
+    endpoint: "http://127.0.0.1:4566 (MinIO :9000)",
+    cli: "aws --endpoint-url=http://127.0.0.1:4566 sqs list-queues",
+    related: [{ name: "SES Inbox (Mailpit)", tab: "extended", sub: "mailpit" }, { name: "RDS / AGE", tab: "data" }],
+  },
+  data: {
+    title: "Databases & Cache",
+    items: [
+      { label: "PostgreSQL 16 + AGE", action: "data_pg" },
+      { label: "Valkey / Redis", action: "data_redis" },
+    ],
+    endpoint: "PG :5433 | Valkey :6379",
+    cli: "psql -h 127.0.0.1 -p 5433 -U postgres -d bio_coscientist",
+    related: [{ name: "Amazon Athena (Trino)", tab: "extended", sub: "trino" }, { name: "OpenSearch", tab: "extended", sub: "opensearch" }],
+  },
+  extended: {
+    title: "Extended Cloud (15)",
+    items: [
+      { label: "Service Health & UIs", sub: "health" },
+      { label: "OpenSearch", sub: "opensearch" },
+      { label: "Kafka (MSK)", sub: "kafka" },
+      { label: "Trino (Athena)", sub: "trino" },
+      { label: "Bedrock (LiteLLM)", sub: "bedrock" },
+      { label: "ECR (Registry)", sub: "ecr" },
+      { label: "SES Inbox (Mailpit)", sub: "mailpit" },
+    ],
+    endpoint: "Keycloak :8180 | Grafana :3000 | Trino :8080",
+    cli: "curl http://127.0.0.1:9200/_cluster/health",
+    related: [{ name: "LocalStack & S3", tab: "aws", sub: "s3" }, { name: "Console Home", tab: "overview" }],
+  },
+  audit: {
+    title: "CloudTrail / Audit",
+    items: [{ label: "Event History", action: "audit_refresh" }],
+    endpoint: "PostgreSQL public.console_audit_logs",
+    cli: "GET /api/audit-logs?limit=100",
+    related: [{ name: "Console Home", tab: "overview" }, { name: "AWS KMS", tab: "aws", sub: "kms" }],
+  },
+  overview: {
+    title: "Console Home",
+    items: [
+      { label: "EC2 Instances", tab: "ec2" },
+      { label: "AWS Batch (GPU)", tab: "batch" },
+      { label: "S3 Buckets", tab: "aws", sub: "s3" },
+      { label: "RDS / AGE / Valkey", tab: "data" },
+      { label: "Extended Services (15)", tab: "extended", sub: "health" },
+    ],
+    endpoint: "Console :8090 | 24 Containers Active",
+    cli: "./scripts/verify_infra.sh",
+    related: [{ name: "LocalStack (21)", tab: "aws", sub: "health" }, { name: "CloudTrail / Audit", tab: "audit" }],
+  },
+};
 
 function StatusBadge({ status }) {
   const s = (status || "").toLowerCase();
@@ -135,8 +240,9 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ username: "admin", password: "", totp_code: "" });
   const [loginError, setLoginError] = useState("");
   const [tab, setTab] = useState("overview");
-  const [subTarget, setSubTarget] = useState({ aws: null, extended: null });
+  const [subTarget, setSubTarget] = useState({ aws: "s3", extended: "health" });
   const [showMegaMenu, setShowMegaMenu] = useState(false);
+  const [showRightPanel, setShowRightPanel] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [toast, setToast] = useState("");
 
@@ -220,9 +326,24 @@ export default function App() {
     if (svc.sub && (svc.tab === "aws" || svc.tab === "extended")) {
       setSubTarget((prev) => ({ ...prev, [svc.tab]: svc.sub }));
     }
-    setTab(svc.tab);
+    if (svc.tab) setTab(svc.tab);
     setShowMegaMenu(false);
     setSearchQuery("");
+  };
+
+  const handleContextItem = (item) => {
+    if (item.tab) {
+      navigateService(item);
+      return;
+    }
+    if (item.sub && (tab === "aws" || tab === "extended")) {
+      setSubTarget((prev) => ({ ...prev, [tab]: item.sub }));
+      return;
+    }
+    if (item.action === "ec2_launch") setShowEc2Modal(true);
+    else if (item.action === "batch_submit") setShowBatchModal(true);
+    else if (item.action === "batch_defs") setShowDefModal(true);
+    else refreshTab(tab);
   };
 
   const handleLogin = async (e) => {
@@ -250,25 +371,25 @@ export default function App() {
   if (!user) {
     return (
       <div className="min-h-screen flex flex-col bg-[#f2f3f3]">
-        <header className="h-12 bg-[#232f3e] text-white px-6 flex items-center justify-between">
+        <header className="h-11 bg-[#0f1b2a] text-white px-6 flex items-center justify-between">
           <div className="flex items-center gap-2 font-bold text-sm">
-            <span className="px-2 py-0.5 rounded bg-[#ec7211] text-white text-xs font-extrabold">AWS</span>
-            <span>Management Console (Local Dummy)</span>
+            <span className="px-2 py-0.5 rounded bg-[#ec7211] text-white text-xs font-extrabold">aws</span>
+            <span>Management Console</span>
           </div>
-          <span className="text-xs text-slate-300">ap-northeast-2 (Seoul)</span>
+          <span className="text-xs text-slate-300">Asia Pacific (Seoul) ap-northeast-2</span>
         </header>
         <div className="flex-1 flex items-center justify-center p-4">
           <form onSubmit={handleLogin} className="w-full max-w-md bg-white border border-slate-300 rounded-lg p-7 shadow-md space-y-4">
             <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
               <div className="p-2.5 rounded bg-[#ec7211]/15 text-[#ec7211]"><KeyRound className="w-6 h-6" /></div>
               <div>
-                <h1 className="text-lg font-bold text-slate-900">Sign in as IAM Root / Admin</h1>
+                <h1 className="text-lg font-bold text-slate-900">Sign in as IAM Admin</h1>
                 <p className="text-xs text-slate-500">Protected by Redis Session, CSRF & TOTP MFA</p>
               </div>
             </div>
             {loginError && <div className="p-3 rounded bg-rose-50 border border-rose-300 text-rose-700 text-xs font-medium">{loginError}</div>}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">IAM User name</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">IAM user name</label>
               <input className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm focus:outline-none focus:border-[#0972d3]" value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} required />
             </div>
             <div>
@@ -276,10 +397,10 @@ export default function App() {
               <input type="password" className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm focus:outline-none focus:border-[#0972d3]" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} required />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">MFA / TOTP Code (6 digits)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">MFA / TOTP code (6 digits)</label>
               <input className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm tracking-widest focus:outline-none focus:border-[#0972d3]" placeholder="123456" value={loginForm.totp_code} onChange={(e) => setLoginForm({ ...loginForm, totp_code: e.target.value })} required />
             </div>
-            <button type="submit" className="w-full py-2.5 rounded bg-[#ec7211] hover:bg-[#eb5f07] text-white font-bold text-sm transition">Sign In</button>
+            <button type="submit" className="w-full py-2.5 rounded bg-[#ec7211] hover:bg-[#eb5f07] text-white font-bold text-sm transition">Sign in</button>
           </form>
         </div>
       </div>
@@ -289,31 +410,30 @@ export default function App() {
   const filteredServices = searchQuery.trim()
     ? ALL_SERVICES.filter((s) => `${s.name} ${s.desc} ${s.group}`.toLowerCase().includes(searchQuery.toLowerCase()))
     : [];
+  const ctx = CONTEXT_NAV[tab] || CONTEXT_NAV.overview;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f2f3f3] text-[#16191f]">
-      {/* AWS Global Top Bar */}
-      <header className="h-12 bg-[#232f3e] text-white px-4 flex items-center justify-between relative z-40">
-        <div className="flex items-center gap-4">
+      {/* AWS Global Top Bar (#0f1b2a) */}
+      <header className="h-11 bg-[#0f1b2a] text-white px-4 flex items-center justify-between relative z-40">
+        <div className="flex items-center gap-3">
           <button onClick={() => setTab("overview")} className="flex items-center gap-2 font-bold text-sm">
-            <span className="px-2 py-0.5 rounded bg-[#ec7211] text-white text-xs font-extrabold tracking-wide">AWS</span>
-            <span className="hidden sm:inline">Console</span>
+            <span className="px-2 py-0.5 rounded bg-[#ec7211] text-white text-xs font-extrabold tracking-wide">aws</span>
           </button>
           <button
             onClick={() => {
               setSearchQuery("");
               setShowMegaMenu((v) => !v);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded hover:bg-[#314155] text-xs font-semibold"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded hover:bg-[#1e293b] text-xs font-semibold"
           >
             <LayoutGrid className="w-4 h-4" />
             Services
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
-          {/* Global Service Search */}
-          <div className="relative w-64 md:w-80">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+          <div className="relative w-60 md:w-80">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
               value={searchQuery}
               onFocus={() => setShowMegaMenu(false)}
@@ -321,8 +441,8 @@ export default function App() {
                 setShowMegaMenu(false);
                 setSearchQuery(e.target.value);
               }}
-              placeholder="Search for services, features..."
-              className="w-full pl-8 pr-3 py-1 rounded bg-[#161e2d] border border-slate-600 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#ec7211]"
+              placeholder="Search [services, features...]"
+              className="w-full pl-8 pr-3 py-1 rounded bg-[#162235] border border-slate-600 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#ec7211]"
             />
             {filteredServices.length > 0 && (
               <div className="absolute left-0 right-0 mt-1 bg-white text-slate-900 border border-slate-300 rounded shadow-xl max-h-72 overflow-y-auto z-50">
@@ -341,22 +461,29 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-4 text-xs">
-          <div className="hidden md:flex items-center gap-1 text-slate-200">
+        <div className="flex items-center gap-3 text-xs">
+          <div className="hidden lg:flex items-center gap-1 text-slate-200">
             <Globe className="w-3.5 h-3.5 text-[#ec7211]" />
             <span>Seoul (ap-northeast-2)</span>
           </div>
-          <span className="px-2 py-0.5 rounded bg-[#314155] text-slate-100 font-medium">{user} @ local-aws</span>
+          <span className="hidden sm:inline px-2 py-0.5 rounded bg-[#1e293b] text-slate-100 font-medium">{user} @ 0000-0000-0000</span>
+          <button
+            onClick={() => setShowRightPanel((v) => !v)}
+            className="flex items-center gap-1 px-2 py-1 rounded hover:bg-[#1e293b] text-slate-200"
+            title="Toggle Service Sub-Menu & Inspector"
+          >
+            {showRightPanel ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+            <span className="hidden md:inline">Details</span>
+          </button>
           <button onClick={handleLogout} className="flex items-center gap-1 text-slate-300 hover:text-white">
             <LogOut className="w-3.5 h-3.5" /> Sign Out
           </button>
         </div>
 
-        {/* Services Mega Menu */}
         {showMegaMenu && (
           <>
             <div className="fixed inset-0 z-30" onClick={() => setShowMegaMenu(false)} />
-            <div className="absolute left-4 top-12 w-[92vw] max-w-4xl bg-white text-slate-900 border border-slate-300 rounded-b-lg shadow-2xl p-5 grid grid-cols-2 md:grid-cols-5 gap-4 z-50">
+            <div className="absolute left-4 top-11 w-[92vw] max-w-4xl bg-white text-slate-900 border border-slate-300 rounded-b-lg shadow-2xl p-5 grid grid-cols-2 md:grid-cols-5 gap-4 z-50">
               {SERVICE_CATALOG.map((cat) => (
                 <div key={cat.group} className="space-y-2">
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">{cat.group}</div>
@@ -377,37 +504,66 @@ export default function App() {
         )}
       </header>
 
-      <div className="flex-1 flex">
-        {/* Left Navigation Sidebar */}
-        <aside className="w-56 border-r border-slate-300 bg-white flex flex-col">
-          <nav className="flex-1 p-2 space-y-0.5">
-            {TABS.map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded text-sm transition ${
-                    tab === t.id
-                      ? "bg-[#e8f3fc] text-[#0972d3] font-bold border-l-4 border-[#0972d3]"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  {t.label}
-                </button>
-              );
-            })}
+      {/* 3-Pane AWS Cloudscape Body */}
+      <div className="flex-1 flex min-h-0">
+        {/* Left Contextual Navigation Sidebar */}
+        <aside className="w-56 border-r border-slate-300 bg-white flex flex-col shrink-0">
+          {tab !== "overview" && (
+            <button
+              onClick={() => setTab("overview")}
+              className="flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-[#0972d3] hover:bg-slate-50 border-b border-slate-200"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> All services (Console Home)
+            </button>
+          )}
+          <div className="px-3 py-2.5 border-b border-slate-200 text-xs font-bold text-slate-800 bg-slate-50">
+            {tab === "overview" ? "AWS Services" : ctx.title}
+          </div>
+          <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
+            {tab === "overview"
+              ? TABS.map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setTab(t.id)}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded text-xs transition ${
+                        tab === t.id
+                          ? "bg-[#e8f3fc] text-[#0972d3] font-bold border-l-4 border-[#0972d3]"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {t.label}
+                    </button>
+                  );
+                })
+              : ctx.items.map((item) => {
+                  const active = item.sub && subTarget[tab] === item.sub;
+                  return (
+                    <button
+                      key={item.label}
+                      onClick={() => handleContextItem(item)}
+                      className={`w-full text-left px-3 py-2 rounded text-xs transition ${
+                        active
+                          ? "bg-[#e8f3fc] text-[#0972d3] font-bold border-l-4 border-[#0972d3]"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
           </nav>
           <div className="p-3 border-t border-slate-200 text-[11px] text-slate-500">
-            AWS Dummy System v1.2.0<br />42 Services / 24 Containers
+            AWS Dummy System v1.3.0<br />42 Services / 24 Containers
           </div>
         </aside>
 
-        {/* Main Workspace */}
-        <main className="flex-1 p-6 overflow-y-auto">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-2">
-            <span>AWS Management Console</span>
+        {/* Center Main Workspace */}
+        <main className="flex-1 p-6 overflow-y-auto min-w-0">
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
+            <button onClick={() => setTab("overview")} className="hover:underline text-[#0972d3]">AWS Console</button>
             <ChevronRight className="w-3.5 h-3.5" />
             <span className="font-semibold text-slate-800">{TABS.find((t) => t.id === tab)?.label}</span>
           </div>
@@ -423,18 +579,45 @@ export default function App() {
 
           {tab === "overview" && (
             <div className="space-y-6">
+              {/* Recently Visited AWS Widget */}
+              <div className="p-4 rounded-lg bg-white border border-slate-300 shadow-sm">
+                <h3 className="text-sm font-bold text-slate-900 mb-3">Recently visited</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {RECENTLY_VISITED.map((r) => {
+                    const Icon = r.icon;
+                    return (
+                      <button
+                        key={r.name}
+                        onClick={() => navigateService(r)}
+                        className="p-3 rounded border border-slate-200 hover:border-[#0972d3] hover:bg-slate-50 text-left transition flex items-start gap-2.5"
+                      >
+                        <div className="p-1.5 rounded bg-[#ec7211]/10 text-[#ec7211]"><Icon className="w-4 h-4" /></div>
+                        <div>
+                          <div className="text-xs font-bold text-[#0972d3]">{r.name}</div>
+                          <div className="text-[11px] text-slate-500">{r.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* AWS Health & Compute Capacity Widgets */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-lg bg-white border border-slate-300 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">Host CPU ({overview.host.cpu_count || 0} vCPU)</div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1">{overview.host.cpu_percent || 0}%</div>
+                  <div className="text-xs font-semibold text-slate-500">Host Compute ({overview.host.cpu_count || 0} vCPU)</div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1">{overview.host.cpu_percent || 0}% CPU</div>
+                  <div className="text-xs text-slate-500 mt-1">RAM {overview.host.ram_used_gb || 0} / {overview.host.ram_total_gb || 0} GB</div>
                 </div>
                 <div className="p-4 rounded-lg bg-white border border-slate-300 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">Host RAM</div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1">{overview.host.ram_used_gb || 0} / {overview.host.ram_total_gb || 0} GB</div>
+                  <div className="text-xs font-semibold text-slate-500">AWS Health (Local)</div>
+                  <div className="text-2xl font-bold text-emerald-700 mt-1">0 Open Issues</div>
+                  <div className="text-xs text-slate-500 mt-1">All {overview.containers.length} managed containers active</div>
                 </div>
                 <div className="p-4 rounded-lg bg-white border border-slate-300 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">Managed Cloud Containers</div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1">{overview.containers.length}</div>
+                  <div className="text-xs font-semibold text-slate-500">Active GPU Accelerators</div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1">{(overview.gpus || []).length} x RTX PRO 6000</div>
+                  <div className="text-xs text-slate-500 mt-1">Batch Worker Pool: GPU 0, 1</div>
                 </div>
               </div>
 
@@ -458,6 +641,9 @@ export default function App() {
               </div>
 
               <div className="rounded-lg bg-white border border-slate-300 shadow-sm overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-sm text-slate-900">
+                  Managed Service Containers ({overview.containers.length})
+                </div>
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
                     <tr>
@@ -636,6 +822,63 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {/* Right Service Sub-Menu & Inspector Panel */}
+        {showRightPanel && (
+          <aside className="hidden xl:flex w-72 border-l border-slate-300 bg-white flex-col shrink-0">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Info className="w-4 h-4 text-[#0972d3]" />
+                <span>{ctx.title} — Details</span>
+              </div>
+              <button onClick={() => setShowRightPanel(false)} className="text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-4 space-y-5 overflow-y-auto flex-1 text-xs">
+              <div>
+                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-2">Service Sub-Menu</div>
+                <div className="space-y-1">
+                  {ctx.items.map((item) => {
+                    const active = item.sub && subTarget[tab] === item.sub;
+                    return (
+                      <button
+                        key={item.label}
+                        onClick={() => handleContextItem(item)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded border transition ${
+                          active
+                            ? "bg-[#e8f3fc] border-[#0972d3] text-[#0972d3] font-bold"
+                            : "bg-slate-50 border-slate-200 text-slate-700 hover:border-[#0972d3]"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-1.5">Endpoint & CLI</div>
+                <div className="p-2 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 mb-2 break-all">{ctx.endpoint}</div>
+                <pre className="p-2.5 rounded bg-[#0f172a] text-emerald-300 font-mono text-[11px] whitespace-pre-wrap break-all">{ctx.cli}</pre>
+              </div>
+
+              <div>
+                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-2">Related Services</div>
+                <div className="space-y-1">
+                  {ctx.related.map((rel) => (
+                    <button
+                      key={rel.name}
+                      onClick={() => navigateService(rel)}
+                      className="block w-full text-left text-[#0972d3] hover:underline font-medium py-0.5"
+                    >
+                      → {rel.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
 
       {logModal && (
