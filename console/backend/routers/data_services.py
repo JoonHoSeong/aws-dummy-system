@@ -213,7 +213,7 @@ async def os_search(req: OpenSearchSearchRequest, session: dict = Depends(requir
 def kafka_topics(session: dict = Depends(require_auth)):
     client = docker.from_env()
     c = client.containers.get("aws-dummy-system-kafka")
-    res = c.exec_run("/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list")
+    res = c.exec_run("/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list")
     topics = [t.strip() for t in res.output.decode("utf-8", errors="replace").splitlines() if t.strip()]
     return {"topics": topics}
 
@@ -222,7 +222,7 @@ def kafka_topics(session: dict = Depends(require_auth)):
 def kafka_create_topic(req: KafkaTopicRequest, request: Request, session: dict = Depends(require_auth)):
     client = docker.from_env()
     c = client.containers.get("aws-dummy-system-kafka")
-    cmd = f"/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic {req.topic} --partitions {req.partitions} --replication-factor 1"
+    cmd = f"/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic {req.topic} --partitions {req.partitions} --replication-factor 1"
     res = c.exec_run(cmd)
     if res.exit_code != 0:
         raise HTTPException(status_code=500, detail=res.output.decode("utf-8", errors="replace"))
@@ -235,7 +235,7 @@ def kafka_produce(req: KafkaProduceRequest, request: Request, session: dict = De
     client = docker.from_env()
     c = client.containers.get("aws-dummy-system-kafka")
     safe_msg = req.message.replace("'", "'\\''")
-    cmd = ["sh", "-c", f"printf '%s\\n' '{safe_msg}' | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic {req.topic}"]
+    cmd = ["sh", "-c", f"printf '%s\\n' '{safe_msg}' | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:29092 --topic {req.topic}"]
     res = c.exec_run(cmd)
     if res.exit_code != 0:
         raise HTTPException(status_code=500, detail=res.output.decode("utf-8", errors="replace"))

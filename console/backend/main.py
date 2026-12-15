@@ -141,12 +141,13 @@ def login(req: LoginRequest, request: Request, response: Response):
 
     clear_rate_limit(client_ip)
     sess = create_session(req.username, client_ip)
+    is_https = request.headers.get("x-forwarded-proto", "").lower() == "https" or request.url.scheme == "https"
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=sess["token"],
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=is_https,
         max_age=SESSION_TTL_SECONDS,
         path="/",
     )
@@ -169,6 +170,62 @@ def me(session: dict = Depends(require_auth)):
         "user": session["user"],
         "csrf_token": session["csrf_token"],
         "totp_enabled": CONSOLE_TOTP_ENABLED,
+    }
+
+
+@app.get("/api/connect-info")
+def connect_info(request: Request, session: dict = Depends(require_auth)):
+    env_host = os.environ.get("PUBLIC_HOST", "").strip()
+    req_host = (request.headers.get("host") or "127.0.0.1").split(":")[0]
+    host = env_host if env_host and env_host != "127.0.0.1" else req_host
+    endpoints = [
+        {"service": "AWS Web Console", "port": 8090, "url": f"http://{host}:8090"},
+        {"service": "LocalStack (21 AWS APIs)", "port": 4566, "url": f"http://{host}:4566"},
+        {"service": "MinIO S3 API", "port": 9000, "url": f"http://{host}:9000"},
+        {"service": "MinIO Web Console", "port": 9001, "url": f"http://{host}:9001"},
+        {"service": "PostgreSQL + AGE + pgvector", "port": 5433, "url": f"postgresql://postgres:<PASSWORD>@{host}:5433/bio_coscientist"},
+        {"service": "Valkey / Redis", "port": 6379, "url": f"redis://:<PASSWORD>@{host}:6379"},
+        {"service": "GPU Batch API", "port": 8088, "url": f"http://{host}:8088"},
+        {"service": "EC2 Manager API", "port": 8089, "url": f"http://{host}:8089"},
+        {"service": "EC2 Instance SSH", "port": "22000-22099", "url": f"ssh -p <SSH_PORT> ubuntu@{host}"},
+        {"service": "OpenSearch", "port": 9200, "url": f"http://{host}:9200"},
+        {"service": "Kafka (MSK)", "port": 9092, "url": f"{host}:9092"},
+        {"service": "Trino (Athena)", "port": 8080, "url": f"http://{host}:8080"},
+        {"service": "LiteLLM (Bedrock)", "port": 4000, "url": f"http://{host}:4000"},
+        {"service": "Keycloak (Cognito)", "port": 8180, "url": f"http://{host}:8180"},
+        {"service": "Airflow (MWAA)", "port": 8082, "url": f"http://{host}:8082"},
+        {"service": "Grafana", "port": 3000, "url": f"http://{host}:3000"},
+        {"service": "Prometheus", "port": 9090, "url": f"http://{host}:9090"},
+        {"service": "Mailpit (SES UI)", "port": 8025, "url": f"http://{host}:8025"},
+        {"service": "Docker Registry (ECR)", "port": 5000, "url": f"{host}:5000"},
+    ]
+    env_template = (
+        f"INFRA_HOST_IP={host}\n"
+        f"S3_ENDPOINT_URL=http://{host}:9000\n"
+        f"S3_ACCESS_KEY=minioadmin\n"
+        f"S3_SECRET_KEY=<MINIO_ROOT_PASSWORD>\n"
+        f"DATABASE_URL=postgresql+asyncpg://postgres:<POSTGRES_PASSWORD>@{host}:5433/bio_coscientist\n"
+        f"REDIS_URL=redis://:<REDIS_PASSWORD>@{host}:6379\n"
+        f"AWS_ENDPOINT_URL=http://{host}:4566\n"
+        f"AWS_ACCESS_KEY_ID=test\n"
+        f"AWS_SECRET_ACCESS_KEY=test\n"
+        f"AWS_DEFAULT_REGION=ap-northeast-2\n"
+        f"BATCH_API_URL=http://{host}:8088\n"
+        f"EC2_API_URL=http://{host}:8089\n"
+        f"KAFKA_BOOTSTRAP_SERVERS={host}:9092\n"
+    )
+    boto3_snippet = (
+        "import boto3\n"
+        f"s3 = boto3.client('s3', endpoint_url='http://{host}:9000', aws_access_key_id='minioadmin', aws_secret_access_key='<MINIO_ROOT_PASSWORD>', region_name='ap-northeast-2')\n"
+        f"sqs = boto3.client('sqs', endpoint_url='http://{host}:4566', aws_access_key_id='test', aws_secret_access_key='test', region_name='ap-northeast-2')\n"
+    )
+    return {
+        "public_host": host,
+        "endpoints": endpoints,
+        "env_template": env_template,
+        "boto3_snippet": boto3_snippet,
+        "awscli_snippet": f"aws --endpoint-url=http://{host}:4566 sqs list-queues",
+        "psql_snippet": f"psql -h {host} -p 5433 -U postgres -d bio_coscientist",
     }
 
 
