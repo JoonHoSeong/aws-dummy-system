@@ -243,6 +243,8 @@ export default function App() {
   const [subTarget, setSubTarget] = useState({ aws: "s3", extended: "health" });
   const [showMegaMenu, setShowMegaMenu] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
+  const [showConnectModal, setShowConnectModal] = useState(false);
+  const [connectInfo, setConnectInfo] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [toast, setToast] = useState("");
 
@@ -319,7 +321,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (user) refreshTab(tab);
+    if (user) {
+      refreshTab(tab);
+      if (!connectInfo) {
+        api("/api/connect-info").then(setConnectInfo).catch(() => {});
+      }
+    }
   }, [user, tab]);
 
   const navigateService = (svc) => {
@@ -411,6 +418,7 @@ export default function App() {
     ? ALL_SERVICES.filter((s) => `${s.name} ${s.desc} ${s.group}`.toLowerCase().includes(searchQuery.toLowerCase()))
     : [];
   const ctx = CONTEXT_NAV[tab] || CONTEXT_NAV.overview;
+  const activeHost = connectInfo?.public_host || window.location.hostname;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f2f3f3] text-[#16191f]">
@@ -467,6 +475,12 @@ export default function App() {
             <span>Seoul (ap-northeast-2)</span>
           </div>
           <span className="hidden sm:inline px-2 py-0.5 rounded bg-[#1e293b] text-slate-100 font-medium">{user} @ 0000-0000-0000</span>
+          <button
+            onClick={() => setShowConnectModal(true)}
+            className="px-2.5 py-1 rounded bg-[#ec7211] hover:bg-[#eb5f07] text-white font-bold text-xs"
+          >
+            Connect / SDK
+          </button>
           <button
             onClick={() => setShowRightPanel((v) => !v)}
             className="flex items-center gap-1 px-2 py-1 rounded hover:bg-[#1e293b] text-slate-200"
@@ -857,9 +871,9 @@ export default function App() {
               </div>
 
               <div>
-                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-1.5">Endpoint & CLI</div>
-                <div className="p-2 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 mb-2 break-all">{ctx.endpoint}</div>
-                <pre className="p-2.5 rounded bg-[#0f172a] text-emerald-300 font-mono text-[11px] whitespace-pre-wrap break-all">{ctx.cli}</pre>
+                <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-1.5">Endpoint & CLI ({activeHost})</div>
+                <div className="p-2 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 mb-2 break-all">{ctx.endpoint.replaceAll("127.0.0.1", activeHost)}</div>
+                <pre className="p-2.5 rounded bg-[#0f172a] text-emerald-300 font-mono text-[11px] whitespace-pre-wrap break-all">{ctx.cli.replaceAll("127.0.0.1", activeHost)}</pre>
               </div>
 
               <div>
@@ -888,6 +902,45 @@ export default function App() {
       )}
 
       {termInstance && <WebTerminalModal instanceId={termInstance} onClose={() => setTermInstance(null)} />}
+
+      {showConnectModal && connectInfo && (
+        <Modal title={`Remote & Tailscale Connect Guide — ${activeHost}`} onClose={() => setShowConnectModal(false)} wide>
+          <div className="space-y-4 text-xs">
+            <div className="p-3 rounded bg-slate-50 border border-slate-200">
+              <div className="font-bold text-slate-800">Active Tailscale / Public Host: <span className="font-mono text-[#0972d3]">{activeHost}</span></div>
+              <div className="text-slate-600 mt-0.5">같은 Tailscale 계정의 다른 PC에서 아래 도메인 및 포트로 모든 AWS 더미 서비스에 직접 요청할 수 있습니다.</div>
+            </div>
+            <div className="max-h-56 overflow-y-auto border border-slate-200 rounded">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-1.5">Service</th>
+                    <th className="px-3 py-1.5">Port</th>
+                    <th className="px-3 py-1.5">Endpoint URL</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(connectInfo.endpoints || []).map((ep) => (
+                    <tr key={ep.service}>
+                      <td className="px-3 py-1.5 font-semibold">{ep.service}</td>
+                      <td className="px-3 py-1.5 font-mono">{ep.port}</td>
+                      <td className="px-3 py-1.5 font-mono text-[#0972d3]">{ep.url}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <div className="font-bold text-slate-700 mb-1">Client .env (다른 PC / 앱 서버용)</div>
+              <pre className="p-3 rounded bg-[#0f172a] text-emerald-300 font-mono text-[11px] overflow-x-auto">{connectInfo.env_template}</pre>
+            </div>
+            <div>
+              <div className="font-bold text-slate-700 mb-1">Python boto3 SDK Snippet</div>
+              <pre className="p-3 rounded bg-[#0f172a] text-slate-100 font-mono text-[11px] overflow-x-auto">{connectInfo.boto3_snippet}</pre>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {showEc2Modal && (
         <Modal title="Launch an instance" onClose={() => setShowEc2Modal(false)}>

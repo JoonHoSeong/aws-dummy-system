@@ -152,7 +152,12 @@ python3 tests/qa_console.py
 docker compose down
 ```
 
-> **서버 재시작(재부팅) 시 자동 복구**: 호스트 `docker.service`가 부팅 시 자동 실행(`enabled`)되며, 1회성 초기화(`minio-init`)를 제외한 **모든 23개 컨테이너에 `restart: unless-stopped`**가 적용되어 서버 재부팅 후에도 자동으로 다시 기동됩니다. (선택적으로 코어/배치/EC2/확장 스택만 분리 실행하려면 `docker-compose.{infra,batch,ec2,extras}.yml`을 개별 사용할 수 있습니다.)
+> **서버 재시작(재부팅) 시 자동 복구**: 호스트 `docker.service`가 부팅 시 자동 실행(`enabled`)되며, 1회성 초기화(`minio-init`)를 제외한 **모든 24개 컨테이너에 `restart: unless-stopped`**가 적용되어 서버 재부팅 후에도 자동으로 다시 기동됩니다.
+
+### 다른 PC / Tailscale MagicDNS 원격 접속 설정
+1. `.env.infra`에 `PUBLIC_HOST=<your-tailscale-magicdns-or-ip>`를 설정하면 Kafka(`:9092`) 및 콘솔의 `Connect / SDK` 모달이 해당 도메인 기준으로 자동 안내합니다.
+2. Tailscale HTTPS 프록시(선택): `tailscale serve --bg --https=8445 http://127.0.0.1:8090`
+3. 같은 Tailscale 계정의 다른 PC에서 `https://<your-tailscale-dns>:8445` 또는 `http://<your-tailscale-dns>:8090`으로 웹 콘솔에 접속해 상단 **Connect / SDK** 버튼으로 클라이언트 `.env`와 포트 정보를 바로 복사할 수 있습니다.
 
 ---
 
